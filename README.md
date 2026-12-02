@@ -269,11 +269,11 @@ done
 
 | Порт | Помилка `curl` | `connect`, мс | `total`, мс | Що видно в дампі | Спосіб поведінки | Що перевіряти власнику сервісу |
 |---|---|---|---|---|---|---|
-| 20010 | curl: (28) Failed to connect to srv.se-201-01.lab port 20010 after 5001 ms: Timeout was reached | 0 | 5002.001 | | | |
-| 20019 | — (code=200) | 51.087 | 76.759 | | | |
-| 20014 | curl: (7) Failed to connect to srv.se-201-01.lab port 20014 after 51 ms: Couldn't connect to server | 0 | 51.425 | | | |
-| 20011 | curl: (7) Failed to connect to srv.se-201-01.lab port 20011 after 51 ms: Couldn't connect to server | 0 | 51.219 | | | |
-| 20017 | curl: (28) Operation timed out after 8002 milliseconds with 0 bytes received | 51.018 | 8002.602 | | | |
+| 20010 | curl: (28) Failed to connect to srv.se-201-01.lab port 20010 after 5001 ms: Timeout was reached | 0 | 5002.001 | Клієнт надіслав 5 однакових пакетів SYN з інтервалом ~1 с, але від сервера тиша | Відкидання пакетів без відповіді | Перевірити правила фаєрвола (DROP) |
+| 20019 | — (code=200) | 51.087 | 76.759 | Повне з'єднання, обмін даними та закриття (FIN) | Порт працює | — |
+| 20014 | curl: (7) Failed to connect to srv.se-201-01.lab port 20014 after 51 ms: Couldn't connect to server | 0 | 51.425 | На запит SYN сервер відповів ICMP tcp port 20014 unreachable | Відхилення з'єднання повідомленням ICMP | Перевірити правила фаєрвола (REJECT) |
+| 20011 | curl: (7) Failed to connect to srv.se-201-01.lab port 20011 after 51 ms: Couldn't connect to server | 0 | 51.219 | На пакет SYN сервер відповів RST, ACK (Flags [R.]) | Порт ніхто не прослуховує | Треба перевірити, чи запущена програма, який порт на ній налаштований і чи слухає вона адресу сервера |
+| 20017 | curl: (28) Operation timed out after 8002 milliseconds with 0 bytes received | 51.018 | 8002.602 | З'єднання встановилося, клієнт надіслав запит (length 163), сервер підтвердив його через ACK, але відповіді не було ~8 с, тому клієнт закрив з'єднання (FIN) | Сервер приймає з'єднання, але не читає запит і не відповідає | Треба перевірити роботу програми на сервері (чи не зависла і чи читає запити) |
 
 1. Для кожного порту з помилкою `Couldn't connect to server` визначте за дампом, хто відхилив з'єднання і яким способом. Якщо такий порт у вашому варіанті один, опишіть, як у дампі виглядав би другий спосіб відхилення.
 
@@ -380,21 +380,54 @@ TCP: 10  UDP: 2
 
 ## Завдання 5. Вікно і RTT
 
-**Прогноз** (записати до вимірювання). RTT із завдання 1: ___ мс. Найбільша швидкість для вікна `<W>`: ___ Мбіт/с. Розрахунок:
+**Прогноз** (записати до вимірювання). RTT із завдання 1: 25.297 мс. Найбільша швидкість для вікна 65536: 20.73 Мбіт/с. Розрахунок: 65536 * 8 / 0.025297 ≈ 20.73 Мбіт/с.
 
 Вивід кроків 5.2 і 5.3:
 
 ```text
+root@se-201-01:/# cd /lab/work
+iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 -w 65536 > t5w.txt 2>&1 &
+sleep 4; tcp-info 5201; wait
+tail -4 t5w.txt
+[1] 90
+10.53.1.1:58812 -> 10.53.0.80:5201 cubic  rtt:25.106/7.086 cwnd:10 bytes_acked:201 snd_wnd:65024
+10.53.1.1:58820 -> 10.53.0.80:5201 cubic  rtt:25.162/0.026 cwnd:146 bytes_acked:13339496 rwnd_limited:3112ms(80.6%) sndbuf_limited:560ms(14.5%) snd_wnd:97468
+[1]+  Done                    iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 -w 65536 > t5w.txt 2>&1
+[  5]   0.00-8.00   sec  27.2 MBytes  28.6 Mbits/sec    0             sender
+[  5]   0.00-8.03   sec  27.2 MBytes  28.5 Mbits/sec                  receiver
 
+iperf Done.
+root@se-201-01:/lab/work# iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 -w 131072 > t5w2.txt 2>&1 &
+sleep 4; tcp-info 5201; wait
+tail -4 t5w2.txt
+[1] 107
+10.53.1.1:45050 -> 10.53.0.80:5201 cubic  rtt:25.124/0.122 cwnd:282 bytes_acked:26223694 rwnd_limited:3600ms(93.5%) sndbuf_limited:104ms(2.7%) snd_wnd:194804
+10.53.1.1:45036 -> 10.53.0.80:5201 cubic  rtt:25.114/7.069 cwnd:10 bytes_acked:202 snd_wnd:65024
+[1]+  Done                    iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 -w 131072 > t5w2.txt 2>&1
+[  5]   0.00-8.00   sec  54.9 MBytes  57.5 Mbits/sec    6             sender
+[  5]   0.00-8.03   sec  54.8 MBytes  57.2 Mbits/sec                  receiver
+
+iperf Done.
+root@se-201-01:/lab/work# iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 > t5auto.txt 2>&1 &
+sleep 4; tcp-info 5201; wait
+tail -4 t5auto.txt
+[1] 124
+10.53.1.1:50450 -> 10.53.0.80:5201 cubic  rtt:25.115/7.071 cwnd:10 bytes_acked:186 snd_wnd:65024
+10.53.1.1:50464 -> 10.53.0.80:5201 cubic  rtt:25.131/0.049 cwnd:5787 bytes_acked:563150366 rwnd_limited:404ms(10.5%) sndbuf_limited:8ms(0.2%) snd_wnd:4669056
+[1]+  Done                    iperf3 -c srv.se-201-01.lab -p 5201 -C cubic -t 8 > t5auto.txt 2>&1
+[  5]   0.00-8.00   sec  1.14 GBytes  1.22 Gbits/sec    1             sender
+[  5]   0.00-8.03   sec  1.14 GBytes  1.21 Gbits/sec                  receiver
+
+iperf Done.
 ```
 
 <!-- snd_wnd і rtt брати з рядка з'єднання з даними. -->
 
 | Вимірювання | Ключ `-w` | `snd_wnd`, байт | `rtt`, мс | `snd_wnd × 8 / rtt`, Мбіт/с | Виміряно `iperf3`, Мбіт/с | `rwnd_limited` |
 |---|---|---|---|---|---|---|
-| 5.2 | | | | | | |
-| 5.3 | 2 × `<W>` | | | | | |
-| 5.3 | без ключа | | | | | |
+| 5.2 | 65536 | 97468 | 25.162 | 30.99 | 28.6 | 3112ms (80.6%) |
+| 5.3 | 2 × `<W>` | 194804 | 25.124 | 62.03 | 57.5 | 3600ms (93.5%) |
+| 5.3 | без ключа | 4669056 | 25.131 | 1486.31 | 1220 (1.22 Gbits/sec) | 404ms (10.5%) |
 
 1. Чому `snd_wnd` не дорівнює значенню ключа `-w`? Чому для розрахунку слід брати саме `snd_wnd`?
 
